@@ -19,6 +19,7 @@ let
       {
         packages = [
           toolchain
+          pkgs.bashInteractive
           pkgs.coreutils
           pkgs.findutils
           pkgs.flock

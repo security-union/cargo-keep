@@ -60,4 +60,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@v31
+      # nix-shell needs Bash 5 and macOS ships 3.2, so use the pinned one.
+      - name: Use the pinned Bash for nix-shell
+        run: echo "NIX_BUILD_SHELL=$(nix-build --no-out-link nixpkgs.nix -A bashInteractive)/bin/bash" >>"$GITHUB_ENV"
       - run: nix-shell release.nix -A integration-on-host.${{ matrix.layout }} --run 'bash tests/integration/run-on-host.sh'
