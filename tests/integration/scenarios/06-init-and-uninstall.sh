@@ -52,7 +52,9 @@ build
 assert_equal "$(./target/debug/demo)" "hello" "the binary"
 [ -f target/.cargo-keep-check ] || fail "the wrapper did not start a check"
 [ "$(compile_requests)" -gt 0 ] || fail "sccache saw no compile requests"
-wait_until 120 test -f target/.cargo-keep-stamp
+# The stamp appears when the tidy starts. Wait for its result, so that it
+# cannot run between the builds below.
+wait_until 120 stamp_reports_a_finished_run
 
 say "the other builds of the same session do not start another check"
 sleep 1.1

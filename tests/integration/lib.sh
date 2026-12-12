@@ -136,6 +136,8 @@ build_is_running() { # [profile directory]
 # What the last automatic tidy wrote in the target directory.
 stamp() { cat "${1:-target}/.cargo-keep-stamp" 2>/dev/null || true; }
 
+stamp_reports_a_finished_run() { grep -q '^removed ' "${1:-target}/.cargo-keep-stamp" 2>/dev/null; }
+
 stamp_reports_removal() { grep -q '^removed [1-9]' "${1:-target}/.cargo-keep-stamp" 2>/dev/null; }
 
 # Moves the machine's clock forward.
