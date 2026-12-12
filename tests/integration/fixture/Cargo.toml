@@ -1,0 +1,16 @@
+# The project the integration scenarios build, over and over, in a virtual
+# machine. It has no dependencies outside this directory, so it builds offline.
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+a = []
+b = []
+
+[dependencies]
+helper = { path = "helper" }
+
+[workspace]
+members = ["helper"]

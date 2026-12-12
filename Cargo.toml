@@ -8,6 +8,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/security-union/cargo-keep"
 homepage = "https://github.com/security-union/cargo-keep"
 readme = "README.md"
+exclude = ["/tests/integration", "/.github", "*.nix"]
 keywords = ["cargo-subcommand", "clean", "target", "disk-space", "cache"]
 categories = ["development-tools::cargo-plugins", "command-line-utilities", "filesystem"]
 

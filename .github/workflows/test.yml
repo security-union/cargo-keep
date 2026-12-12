@@ -1,0 +1,66 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  # Builds the tool, which runs its unit tests.
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - run: nix-build release.nix -A cargo-keep
+
+  # Boots a NixOS virtual machine per Cargo build layout and runs every
+  # scenario in tests/integration/scenarios inside it.
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        layout:
+          - older-layout
+          - newer-layout
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Let the runner use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+      - run: nix-build release.nix -A integration.${{ matrix.layout }}
+
+  # The scenarios that need no virtual machine, run on macOS itself in a
+  # throwaway home directory.
+  integration-macos:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        layout:
+          - older-layout
+          - newer-layout
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      # nix-shell needs Bash 5 and macOS ships 3.2, so use the pinned one.
+      - name: Use the pinned Bash for nix-shell
+        run: echo "NIX_BUILD_SHELL=$(nix-build --no-out-link nixpkgs.nix -A bashInteractive)/bin/bash" >>"$GITHUB_ENV"
+      - run: nix-shell release.nix -A integration-on-host.${{ matrix.layout }} --run 'bash tests/integration/run-on-host.sh'
