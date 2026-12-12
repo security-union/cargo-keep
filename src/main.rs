@@ -24,6 +24,10 @@ const GROUPS_SHOWN: usize = 15;
 /// Its age decides when the next one is due.
 const STAMP_FILE: &str = ".cargo-keep-stamp";
 
+/// Locked for the whole of an automatic run in a target directory, so a
+/// second one there finds it taken and leaves.
+const AUTO_LOCK_FILE: &str = ".cargo-keep-lock";
+
 const HELP: &str = "\
 cargo-keep: keep the newest build variants of each crate, drop the superseded ones.
 
@@ -382,12 +386,17 @@ fn run_auto(options: &Options) -> ExitCode {
         let Ok(resolved) = settings::resolve(options.flags, &target.root) else {
             continue;
         };
+        // One automatic run per target directory at a time. The wrapper and
+        // the git hooks can both start one, and a run can wait hours for a
+        // build, so a second run that finds the lock taken leaves at once.
+        let Ok(_auto_lock) = lock_automatic_runs(&target.root) else {
+            continue;
+        };
         let stamp = target.root.join(STAMP_FILE);
         if !is_due(resolved.settings.every, &stamp) {
             continue;
         }
-        // Stamp first, so another trigger does not start a second run while
-        // this one waits for a build.
+        // Says a run is under way, for anyone looking.
         let _ = fs::write(&stamp, "running\n");
         let report = process_target(&target, resolved.settings, true, true);
         let _ = fs::write(
@@ -400,6 +409,26 @@ fn run_auto(options: &Options) -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+/// Takes the lock on [`AUTO_LOCK_FILE`]. Err means another automatic run
+/// holds it. Ok(None) means the file cannot be made or locked, as on a full
+/// disk; the run then goes ahead without it, since freeing space is what it
+/// is for.
+fn lock_automatic_runs(target_root: &Path) -> Result<Option<fs::File>, ()> {
+    let Ok(file) = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(target_root.join(AUTO_LOCK_FILE))
+    else {
+        return Ok(None);
+    };
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(fs::TryLockError::WouldBlock) => Err(()),
+        Err(fs::TryLockError::Error(_)) => Ok(None),
+    }
 }
 
 fn is_due(every: Frequency, stamp: &Path) -> bool {
@@ -526,4 +555,30 @@ fn human(bytes: u64) -> String {
         unit += 1;
     }
     format!("{value:.1} {}", UNITS[unit])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_automatic_run_in_one_target_directory_leaves() {
+        let target_root =
+            env::temp_dir().join(format!("cargo-keep-{}-auto-lock", std::process::id()));
+        fs::create_dir_all(&target_root).unwrap();
+        let first = lock_automatic_runs(&target_root);
+        let first_held = matches!(first, Ok(Some(_)));
+        let second_while_first_runs = lock_automatic_runs(&target_root);
+        drop(first);
+        let after_first_is_done = lock_automatic_runs(&target_root);
+        fs::remove_dir_all(&target_root).unwrap();
+
+        assert!(first_held);
+        assert!(second_while_first_runs.is_err());
+        assert!(matches!(after_first_is_done, Ok(Some(_))));
+        assert!(matches!(
+            lock_automatic_runs(Path::new("/nonexistent-cargo-keep")),
+            Ok(None)
+        ));
+    }
 }

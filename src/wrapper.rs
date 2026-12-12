@@ -7,7 +7,8 @@
 //! a build: every failure falls through to running rustc.
 
 use std::env;
-use std::fs;
+use std::fs::OpenOptions;
+use std::io::ErrorKind;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -87,16 +88,45 @@ fn maybe_start_tidy(arguments: &[String]) {
     let Some(target_root) = target_root_of(&out_directory) else {
         return;
     };
-    let check_file = target_root.join(CHECK_FILE);
-    let checked_lately = fs::metadata(&check_file)
+    if !claim_check(&target_root.join(CHECK_FILE)) {
+        return;
+    }
+    start_detached(&["tidy".as_ref(), "--auto".as_ref(), target_root.as_os_str()]);
+}
+
+/// True for exactly one of the rustc calls that ask at about the same time,
+/// when no check has been started in the last [`CHECK_EVERY`].
+///
+/// Cargo runs several rustc calls of one build in parallel, so looking at
+/// the file and then writing it would let two of them start a tidy each.
+/// A missing file is claimed by whoever creates it. An existing one is
+/// claimed under an exclusive lock: the first caller to hold it sees the old
+/// time and writes a new one, every later caller sees the new time. A caller
+/// that finds the file locked leaves the check to the one holding it. Any
+/// error means no claim, so the build goes on without a tidy.
+fn claim_check(check_file: &Path) -> bool {
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(check_file)
+    {
+        Ok(_) => return true,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+        Err(_) => return false,
+    }
+    let Ok(file) = OpenOptions::new().write(true).open(check_file) else {
+        return false;
+    };
+    if file.try_lock().is_err() {
+        return false;
+    }
+    let checked_lately = file
+        .metadata()
         .and_then(|metadata| metadata.modified())
         .ok()
         .and_then(|modified| SystemTime::now().duration_since(modified).ok())
         .is_some_and(|age| age < CHECK_EVERY);
-    if checked_lately || fs::write(&check_file, b"").is_err() {
-        return;
-    }
-    start_detached(&["tidy".as_ref(), "--auto".as_ref(), target_root.as_os_str()]);
+    !checked_lately && file.set_modified(SystemTime::now()).is_ok()
 }
 
 /// Starts `cargo-keep <arguments>` as a process of its own that outlives
@@ -178,6 +208,66 @@ mod tests {
         assert!(!is_wrapper_call(&arguments(&["status", "/work/rustc"])));
         assert!(!is_wrapper_call(&arguments(&["--help"])));
         assert!(!is_wrapper_call(&arguments(&["frobnicate"])));
+    }
+
+    fn scratch_directory(name: &str) -> PathBuf {
+        let directory = env::temp_dir().join(format!("cargo-keep-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    /// Claims the check from many threads at once and counts the winners.
+    fn racing_claims(check_file: &Path) -> usize {
+        let barrier = std::sync::Barrier::new(16);
+        std::thread::scope(|scope| {
+            let claims: Vec<_> = (0..16)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        claim_check(check_file)
+                    })
+                })
+                .collect();
+            claims
+                .into_iter()
+                .map(|claim| claim.join().unwrap())
+                .filter(|claimed| *claimed)
+                .count()
+        })
+    }
+
+    #[test]
+    fn one_of_many_parallel_rustc_calls_claims_a_missing_check() {
+        let directory = scratch_directory("claim-missing");
+        let check_file = directory.join(CHECK_FILE);
+        let winners = racing_claims(&check_file);
+        let claimed_again = claim_check(&check_file);
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(winners, 1);
+        assert!(!claimed_again, "a fresh check was claimed again");
+    }
+
+    #[test]
+    fn one_of_many_parallel_rustc_calls_claims_a_stale_check() {
+        let directory = scratch_directory("claim-stale");
+        let check_file = directory.join(CHECK_FILE);
+        std::fs::File::create(&check_file)
+            .unwrap()
+            .set_modified(SystemTime::now() - CHECK_EVERY - Duration::from_secs(60))
+            .unwrap();
+        let winners = racing_claims(&check_file);
+        let claimed_again = claim_check(&check_file);
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(winners, 1);
+        assert!(!claimed_again, "a fresh check was claimed again");
+    }
+
+    #[test]
+    fn a_check_that_cannot_be_written_is_not_claimed() {
+        assert!(!claim_check(Path::new(
+            "/nonexistent-cargo-keep/.cargo-keep-check"
+        )));
     }
 
     #[test]

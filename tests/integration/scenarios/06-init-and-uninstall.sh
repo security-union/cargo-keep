@@ -52,9 +52,11 @@ build
 assert_equal "$(./target/debug/demo)" "hello" "the binary"
 [ -f target/.cargo-keep-check ] || fail "the wrapper did not start a check"
 [ "$(compile_requests)" -gt 0 ] || fail "sccache saw no compile requests"
-# The stamp appears when the tidy starts. Wait for its result, so that it
-# cannot run between the builds below.
+# The one tidy this build started waits for the build's lock, trying every
+# two seconds. Wait for its result, so that it cannot run between the builds
+# below.
 wait_until 120 stamp_reports_a_finished_run
+first_run="$(stat --format %y target/.cargo-keep-stamp)"
 
 say "the other builds of the same session do not start another check"
 sleep 1.1
@@ -65,6 +67,7 @@ sleep 1.1
 build --features a,b
 sleep 3
 assert_equal "$(bin_variants)" 4 "builds"
+assert_equal "$(stat --format %y target/.cargo-keep-stamp)" "$first_run" "time of the last automatic run"
 
 say "ten minutes later, a build starts a tidy by itself"
 age_file target/.cargo-keep-check 660
