@@ -143,11 +143,14 @@ mod tests {
     #[test]
     fn a_path_that_leads_to_the_filesystem_root_becomes_the_root() {
         assert_eq!(normalize_filesystem_root(Path::new("/.")), Path::new("/"));
-        assert_eq!(
-            normalize_filesystem_root(Path::new("/usr/..")),
-            Path::new("/")
-        );
-        let elsewhere = std::env::temp_dir();
+        // Climbs out of the temp directory, the one directory that exists
+        // everywhere, including the Nix build sandbox, which has no `/usr`.
+        let elsewhere = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let mut climbing_out = elsewhere.clone();
+        for _ in elsewhere.components().skip(1) {
+            climbing_out.push("..");
+        }
+        assert_eq!(normalize_filesystem_root(&climbing_out), Path::new("/"));
         assert_eq!(normalize_filesystem_root(&elsewhere), elsewhere);
     }
 }
