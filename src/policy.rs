@@ -67,7 +67,7 @@ fn rank(profile: &Profile, policy: &Policy, now: i64) -> Vec<bool> {
     for mut members in members_by_group.into_values() {
         members.sort_by_key(|&index| std::cmp::Reverse(profile.variants[index].last_built));
         for (rank, &index) in members.iter().enumerate() {
-            let in_grace = now - profile.variants[index].last_built <= policy.grace_seconds;
+            let in_grace = now - profile.variants[index].last_built < policy.grace_seconds;
             if rank >= policy.keep && !in_grace {
                 superseded[index] = true;
             }
@@ -245,6 +245,24 @@ mod tests {
         assert_eq!(plan.superseded, vec![true, false, false, false]);
         assert_eq!(plan.total_bytes, 400);
         assert_eq!(plan.freed_bytes, 100);
+    }
+
+    #[test]
+    fn no_grace_protects_nothing_even_within_the_same_second() {
+        let profile = profile(
+            vec![
+                variant("app lib-app", 0, vec![file(1, 1, 100)]),
+                variant("app lib-app", 1, vec![file(2, 1, 100)]),
+            ],
+            Vec::new(),
+        );
+        let policy = Policy {
+            keep: 1,
+            grace_seconds: 0,
+        };
+        // The older build is aged one day; look at it from the second it was made.
+        let plan = plan(&profile, &policy, NOW - DAY);
+        assert_eq!(plan.superseded, vec![false, true]);
     }
 
     #[test]

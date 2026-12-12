@@ -245,7 +245,6 @@ fn process_target(
         keep: settings.keep,
         grace_seconds: settings.grace_seconds,
     };
-    let now = now();
     let mut report = TargetReport {
         root: target.root.clone(),
         settings,
@@ -275,6 +274,9 @@ fn process_target(
         None
     };
     let skipped = !report.skipped.is_empty();
+    // Read the clock after any wait for a build, so what that build wrote is
+    // not dated in the future.
+    let now = now();
 
     let profiles: Vec<Profile> = target
         .profiles
