@@ -1,0 +1,10 @@
+[package]
+name = "cargo-keep"
+version = "0.1.0"
+edition = "2021"
+description = "Reclaim disk from Cargo target directories: keep the newest build variants of each crate, drop the superseded ones."
+license = "MIT OR Apache-2.0"
+keywords = ["cargo", "target", "clean", "disk", "cache"]
+categories = ["development-tools::cargo-plugins"]
+
+[dependencies]
