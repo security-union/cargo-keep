@@ -50,6 +50,9 @@ wait_until() { # <seconds> <command>...
 
 # An empty home, with cargo-keep installed where `cargo install` puts it.
 fresh_home() {
+    # This deletes things in the home directory, so the harness has to say
+    # that the one in use is disposable.
+    [ "${CARGO_KEEP_THROWAWAY_HOME:-}" = "$HOME" ] || fail "$HOME is not marked as a throwaway home"
     cd "$HOME"
     sccache --stop-server >/dev/null 2>&1 || true
     chmod -R u+rwx "$HOME/.config" "$HOME/work" 2>/dev/null || true
@@ -139,6 +142,12 @@ stamp() { cat "${1:-target}/.cargo-keep-stamp" 2>/dev/null || true; }
 stamp_reports_a_finished_run() { grep -q '^removed ' "${1:-target}/.cargo-keep-stamp" 2>/dev/null; }
 
 stamp_reports_removal() { grep -q '^removed [1-9]' "${1:-target}/.cargo-keep-stamp" 2>/dev/null; }
+
+# Makes a file look this much older, which is all cargo-keep looks at to
+# decide whether an automatic run is due.
+age_file() { # <file> <seconds>
+    touch --date "@$(($(date +%s) - $2))" "$1"
+}
 
 # Moves the machine's clock forward.
 advance_clock() { # <seconds>

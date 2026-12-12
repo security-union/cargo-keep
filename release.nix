@@ -18,4 +18,5 @@ in
 {
   cargo-keep = import ./default.nix { inherit pkgs; };
   integration = import ./tests/integration { pkgs = linuxPkgs; };
+  integration-on-host = import ./tests/integration/on-host.nix { inherit pkgs; };
 }

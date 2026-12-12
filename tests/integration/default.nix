@@ -63,6 +63,7 @@ let
             CARGO_KEEP_PACKAGE = "${cargo-keep}/bin/cargo-keep";
             EXPECTED_VERSION = cargo-keep.version;
             EXPECTED_LAYOUT = layout;
+            CARGO_KEEP_THROWAWAY_HOME = "/home/alice";
             CARGO_NET_OFFLINE = "true";
           }
           // pkgs.lib.optionalAttrs (olderToolchain != null) {

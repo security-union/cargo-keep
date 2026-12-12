@@ -44,3 +44,20 @@ jobs:
           extra_nix_config: |
             system-features = nixos-test benchmark big-parallel kvm
       - run: nix-build release.nix -A integration.${{ matrix.layout }}
+
+  # The scenarios that need no virtual machine, run on macOS itself in a
+  # throwaway home directory.
+  integration-macos:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        layout:
+          - older-layout
+          - newer-layout
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - run: nix-shell release.nix -A integration-on-host.${{ matrix.layout }} --run 'bash tests/integration/run-on-host.sh'

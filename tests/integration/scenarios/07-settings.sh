@@ -76,6 +76,6 @@ assert_equal "$(bin_variants)" 3 "builds made since"
 cargo keep tidy --auto
 sleep 5
 assert_equal "$(bin_variants)" 3 "builds after a run that was not due"
-advance_clock $((25 * 3600))
+age_file target/.cargo-keep-stamp $((25 * 3600))
 cargo keep tidy --auto
 wait_until 120 has_bin_variants 1

@@ -67,7 +67,7 @@ sleep 3
 assert_equal "$(bin_variants)" 4 "builds"
 
 say "ten minutes later, a build starts a tidy by itself"
-advance_clock 660
+age_file target/.cargo-keep-check 660
 echo '// edited' >>src/main.rs
 build --features a,b
 wait_until 120 stamp_reports_removal
