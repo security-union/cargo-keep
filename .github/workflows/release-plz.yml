@@ -12,6 +12,7 @@ jobs:
     if: ${{ github.repository_owner == 'security-union' }}
     permissions:
       contents: write
+      pull-requests: read
       id-token: write
     steps:
       - &checkout
