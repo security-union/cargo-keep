@@ -69,7 +69,7 @@ The tidy runs at most once a day per target directory, in a process of its own. 
 
 `init` is per project. Other projects on the machine build exactly as before. An existing `rustc-wrapper` such as sccache keeps working: cargo-keep calls it. Existing git hooks keep their content. `cargo keep uninstall` puts everything back the way it was.
 
-Run `cargo keep uninstall` in each project that ran `init` before you remove cargo-keep itself. Until then Cargo's config points at the executable, and builds fail without it.
+Cargo's config points at a small script, `cargo-keep-rustc-wrapper` in the Cargo home, that runs cargo-keep while it is installed and plain rustc (or your previous wrapper) when it is not. Removing the binary never stops a build. To clean up completely, run `cargo keep uninstall` in each project that ran `init` first.
 
 ## Settings
 

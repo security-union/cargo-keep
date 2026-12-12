@@ -17,6 +17,9 @@ const HOOK_NAMES: [&str; 3] = ["post-commit", "post-checkout", "post-merge"];
 const HOOK_BEGIN: &str = "# >>> cargo-keep >>>";
 const HOOK_END: &str = "# <<< cargo-keep <<<";
 
+/// The script Cargo is told to use as `rustc-wrapper`, next to its config.
+const SCRIPT_NAME: &str = "cargo-keep-rustc-wrapper";
+
 /// Ends every line cargo-keep adds to Cargo's config.
 const CONFIG_MARK: &str = "# cargo-keep";
 /// Starts a line that holds the user's own setting while ours is active.
@@ -99,22 +102,17 @@ pub fn init() -> Result<(), String> {
         }
     }
 
-    let config_path = cargo_home()
-        .ok_or("cannot find Cargo's home directory: HOME is not set")?
-        .join("config.toml");
+    let cargo_home = cargo_home().ok_or("cannot find Cargo's home directory: HOME is not set")?;
+    let config_path = cargo_home.join("config.toml");
+    let script_path = cargo_home.join(SCRIPT_NAME);
+    let script = script_path.to_string_lossy().into_owned();
     let config = fs::read_to_string(&config_path).unwrap_or_default();
-    let edit = add_wrapper(&config, &executable).map_err(|reason| {
+    let edit = add_wrapper(&config, &script).map_err(|reason| {
         format!(
             "{}: {reason}. Set `build.rustc-wrapper` to \"{executable}\" by hand.",
             config_path.display()
         )
     })?;
-    write_file(&config_path, &edit.text)?;
-    println!(
-        "  wrapper      rustc-wrapper = cargo-keep  (in {})",
-        config_path.display()
-    );
-
     let directory = config_directory().ok_or("HOME is not set")?;
     fs::create_dir_all(&directory)
         .map_err(|error| format!("cannot create {}: {error}", directory.display()))?;
@@ -125,6 +123,16 @@ pub fn init() -> Result<(), String> {
         }
         _ => {}
     }
+    // The script goes in before the config that names it.
+    write_executable(
+        &script_path,
+        &wrapper_script(&executable, previous_wrapper().as_deref()),
+    )?;
+    write_file(&config_path, &edit.text)?;
+    println!(
+        "  wrapper      rustc-wrapper = cargo-keep  (in {})",
+        config_path.display()
+    );
     let mut projects = enabled_projects();
     if !projects.contains(&project) {
         projects.push(project.clone());
@@ -140,8 +148,8 @@ pub fn init() -> Result<(), String> {
     }
     println!("cargo-keep now tidies this project's target directories on its own.");
     println!(
-        "Before removing cargo-keep, run `cargo keep uninstall` in this project: Cargo's \
-         config points at the cargo-keep executable."
+        "To remove cargo-keep, run `cargo keep uninstall` in this project first. Builds keep \
+         working either way."
     );
     Ok(())
 }
@@ -176,11 +184,13 @@ pub fn uninstall() -> Result<(), String> {
     println!("  project      {} disabled", project.display());
 
     if projects.is_empty() {
-        let config_path = cargo_home().ok_or("HOME is not set")?.join("config.toml");
+        let cargo_home = cargo_home().ok_or("HOME is not set")?;
+        let config_path = cargo_home.join("config.toml");
         if let Ok(config) = fs::read_to_string(&config_path) {
             write_file(&config_path, &remove_wrapper(&config))?;
             println!("  wrapper      removed  (in {})", config_path.display());
         }
+        let _ = fs::remove_file(cargo_home.join(SCRIPT_NAME));
         let _ = fs::remove_file(directory.join("wrapper"));
     } else {
         println!(
@@ -189,6 +199,27 @@ pub fn uninstall() -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// The `rustc-wrapper` script. It runs cargo-keep while that is installed,
+/// and otherwise the wrapper that was there before, or the compiler itself,
+/// so that removing cargo-keep never stops a build.
+fn wrapper_script(executable: &str, previous: Option<&str>) -> String {
+    let executable = shell_quote(executable);
+    let fallback = previous.map_or_else(String::new, |previous| {
+        let previous = shell_quote(previous);
+        format!("if command -v {previous} >/dev/null 2>&1; then exec {previous} \"$@\"; fi\n")
+    });
+    format!(
+        "#!/bin/sh\n# Written by cargo keep init. Cargo runs this in place of rustc.\n\
+         if [ -x {executable} ]; then exec {executable} \"$@\"; fi\n\
+         {fallback}exec \"$@\"\n"
+    )
+}
+
+/// One word for the shell, whatever characters are in it.
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 fn write_projects(directory: &Path, projects: &[PathBuf]) -> Result<(), String> {
@@ -519,6 +550,18 @@ mod tests {
     #[test]
     fn refuses_an_inline_build_table() {
         assert!(add_wrapper("build = { jobs = 8 }\n", KEEP).is_err());
+    }
+
+    #[test]
+    fn the_wrapper_script_falls_back_when_cargo_keep_is_gone() {
+        let plain = wrapper_script(KEEP, None);
+        assert!(plain.starts_with("#!/bin/sh\n"));
+        assert!(plain.ends_with("exec \"$@\"\n"));
+        assert!(plain.contains(&format!("if [ -x '{KEEP}' ]; then exec '{KEEP}'")));
+
+        let chained = wrapper_script(KEEP, Some("sccache"));
+        assert!(chained.contains("then exec 'sccache' \"$@\"; fi\n"));
+        assert_eq!(shell_quote("it's here"), r"'it'\''s here'");
     }
 
     #[test]

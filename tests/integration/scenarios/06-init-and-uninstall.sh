@@ -29,7 +29,7 @@ rm -f "$HOME/hook.log"
 say "init"
 output="$(cargo keep init 2>&1)"
 assert_contains "$output" 'chained to +sccache' "init"
-assert_contains "$(cat "$config")" "^rustc-wrapper = \"$HOME/.cargo/bin/cargo-keep\" # cargo-keep\$" "Cargo config"
+assert_contains "$(cat "$config")" "^rustc-wrapper = \"$HOME/.cargo/cargo-keep-rustc-wrapper\" # cargo-keep\$" "Cargo config"
 assert_contains "$(cat "$config")" '^jobs = 2$' "Cargo config"
 assert_equal "$(cat "$registry/projects")" "$HOME/work/demo" "enabled projects"
 assert_equal "$(cat "$registry/wrapper")" "sccache" "chained wrapper"
@@ -123,9 +123,17 @@ echo '// and again' >>src/main.rs
 build
 cp "$HOME/projects.saved" "$registry/projects"
 
-say "a commit survives the cargo-keep binary disappearing"
+say "commits and builds survive the cargo-keep binary disappearing"
 mv "$HOME/.cargo/bin/cargo-keep" "$HOME/cargo-keep.moved"
 git commit --quiet --allow-empty --message "without cargo-keep"
+requests_before="$(compile_requests)"
+echo '// built without cargo-keep' >>src/main.rs
+build
+[ "$(compile_requests)" -gt "$requests_before" ] || fail "sccache was not used without cargo-keep"
+(
+    new_project "$HOME/work/unrelated"
+    build
+)
 mv "$HOME/cargo-keep.moved" "$HOME/.cargo/bin/cargo-keep"
 
 say "a second project shares the wrapper"
@@ -179,4 +187,5 @@ assert_equal "$(./target/debug/demo)" "hello" "the binary"
 
 cargo keep uninstall >/dev/null 2>&1
 assert_equal "$(cat "$config")" "" "Cargo config after uninstall"
+[ ! -e "$HOME/.cargo/cargo-keep-rustc-wrapper" ] || fail "the wrapper script is still there"
 build --features a
