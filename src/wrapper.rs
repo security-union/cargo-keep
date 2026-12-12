@@ -20,16 +20,32 @@ use crate::setup;
 const CHECK_FILE: &str = ".cargo-keep-check";
 const CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 
+/// What may follow `cargo-keep` when a person, not Cargo, is calling.
+const COMMANDS: [&str; 6] = ["keep", "status", "tidy", "init", "uninstall", "help"];
+
 /// Set on the background process so it knows not to detach again.
 pub const DETACHED_VARIABLE: &str = "CARGO_KEEP_DETACHED";
 
-/// True when the first argument is a compiler, which is how Cargo calls a
-/// `rustc-wrapper`.
+/// True when Cargo is calling us as its `rustc-wrapper`.
+///
+/// The first argument is then a program to run: the compiler, or another
+/// tool's `rustc-workspace-wrapper` with the compiler after it. That tool can
+/// have any name, so it is recognised by being a path, or by the compiler
+/// that follows it.
 pub fn is_wrapper_call(arguments: &[String]) -> bool {
     let Some(first) = arguments.first() else {
         return false;
     };
-    let name = Path::new(first)
+    if first.starts_with('-') || COMMANDS.contains(&first.as_str()) {
+        return false;
+    }
+    first.contains(std::path::MAIN_SEPARATOR)
+        || is_compiler(first)
+        || arguments.get(1).is_some_and(|second| is_compiler(second))
+}
+
+fn is_compiler(program: &str) -> bool {
+    let name = Path::new(program)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -152,6 +168,16 @@ mod tests {
         assert!(!is_wrapper_call(&arguments(&["keep", "status"])));
         assert!(!is_wrapper_call(&arguments(&["tidy", "--apply"])));
         assert!(!is_wrapper_call(&arguments(&[])));
+        // Another tool's workspace wrapper, under any name.
+        assert!(is_wrapper_call(&arguments(&[
+            "/opt/tools/my-wrapper",
+            "/usr/bin/rustc",
+            "-vV"
+        ])));
+        assert!(is_wrapper_call(&arguments(&["my-wrapper", "rustc", "-vV"])));
+        assert!(!is_wrapper_call(&arguments(&["status", "/work/rustc"])));
+        assert!(!is_wrapper_call(&arguments(&["--help"])));
+        assert!(!is_wrapper_call(&arguments(&["frobnicate"])));
     }
 
     #[test]

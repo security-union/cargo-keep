@@ -139,6 +139,10 @@ pub fn init() -> Result<(), String> {
         );
     }
     println!("cargo-keep now tidies this project's target directories on its own.");
+    println!(
+        "Before removing cargo-keep, run `cargo keep uninstall` in this project: Cargo's \
+         config points at the cargo-keep executable."
+    );
     Ok(())
 }
 

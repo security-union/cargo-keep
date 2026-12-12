@@ -167,6 +167,16 @@ output="$(cargo keep init 2>&1)"
 assert_contains "$output" 'not a git repository' "init outside git"
 build
 [ -f target/.cargo-keep-check ] || fail "the wrapper did not start a check"
+
+say "another tool's workspace wrapper still works, whatever it is called"
+printf '#!/bin/sh\necho called >>"$HOME/workspace-wrapper.log"\nexec "$@"\n' >"$HOME/some-other-tool"
+chmod +x "$HOME/some-other-tool"
+rm -f "$HOME/workspace-wrapper.log"
+echo '// edited' >>src/main.rs
+RUSTC_WORKSPACE_WRAPPER="$HOME/some-other-tool" build
+[ -s "$HOME/workspace-wrapper.log" ] || fail "the workspace wrapper was not called"
+assert_equal "$(./target/debug/demo)" "hello" "the binary"
+
 cargo keep uninstall >/dev/null 2>&1
 assert_equal "$(cat "$config")" "" "Cargo config after uninstall"
 build --features a
