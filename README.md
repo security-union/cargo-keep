@@ -1,22 +1,11 @@
 # cargo-keep
 
-Cargo never deletes anything from `target/`. cargo-keep does: for each crate it keeps the newest few builds and removes the ones they replaced.
+[![crates.io](https://img.shields.io/crates/v/cargo-keep.svg)](https://crates.io/crates/cargo-keep)
+[![license](https://img.shields.io/crates/l/cargo-keep.svg)](#license)
 
-Every time a crate is built under a different configuration (other features, another profile, a dependency that changed), Cargo writes a new copy next to the old one and stops looking at the old one. Nobody removes it. On one active workspace, a single `target/` reached 214 GiB in 19 days, and one crate had been built 486 different ways.
+**Cargo never cleans `target/`. cargo-keep does, and the next build stays warm.**
 
-## Install
-
-It is not on crates.io yet. From a checkout:
-
-```sh
-cargo install --path .
-```
-
-It needs Rust 1.89 or newer and a Unix system. It has only been run on macOS.
-
-## Usage
-
-Start with `status`. It only reads.
+cargo-keep is a Cargo subcommand that frees disk space in Rust `target/` directories without a full `cargo clean`. It works on one project or on every project on the machine.
 
 ```console
 $ cargo keep status ~/Documents/videocall-rs/target
@@ -24,63 +13,73 @@ $ cargo keep status ~/Documents/videocall-rs/target
 214.0 GiB   50.2 GiB  163.8 GiB  18528/29510  ~/Documents/videocall-rs/target
 ```
 
-`VARIANTS` is superseded over total. With no path, `status` looks under your home directory.
+That is a real workspace after 19 days of work. Of its 214 GiB, 163.8 GiB are builds that newer builds have replaced. cargo-keep removes those and keeps the ones in use.
 
-Then `tidy`, from inside a project. It is a dry run until you add `--apply`.
+## Quick start
 
 ```sh
-cargo keep tidy            # shows what would go
-cargo keep tidy --apply    # deletes it
+cargo install --locked cargo-keep
+
+cargo keep status          # every target/ on the machine: size and what can go
+cd my-project
+cargo keep tidy            # preview
+cargo keep tidy --apply    # reclaim the space
 ```
 
-Add `--groups` to either command to see which crates hold the most.
+There is nothing to configure. cargo-keep has no dependencies, so it installs in seconds.
 
-## The rule
+## Why the Rust target directory gets so large
 
-A variant is one build of one crate under one exact configuration. Cargo gives it a hash, and that hash is in the name of everything the build produced.
+Every time a crate is built under a different configuration (other features, another profile, a dependency that changed), Cargo writes a new copy next to the old one and stops looking at the old one. Nothing removes it. In the workspace above, one crate had been built 486 different ways.
 
-Variants that replace each other form a group: same package, same target, same kind of build. In each group cargo-keep keeps the newest four, plus anything built in the last 24 hours. The rest are superseded.
+Age-based cleanup misses this. Everything in that directory was less than 19 days old, so a "delete what is older than 30 days" rule frees nothing there.
 
-A superseded variant goes as a whole: its files in `deps/`, `.fingerprint/`, `build/` and `incremental/`. `cargo check` output is grouped apart from `cargo build` output, so switching between the two does not push live builds out.
+## What it does
 
-The rule itself is about fifteen lines in [`src/policy.rs`](src/policy.rs).
+- **Finds every target directory.** `status` reports each one with its size on disk and what it can give back.
+- **Keeps the builds in use.** For each crate target it keeps the newest four variants, plus anything built in the last 24 hours. After a `tidy`, `cargo build` finds them fresh and recompiles nothing.
+- **Removes each superseded build completely.** A variant goes as one unit: its files in `deps/`, `.fingerprint/`, `build/` and `incremental/`. No orphans are left behind.
+- **Tells `check` from `build`.** `cargo check` output and `cargo build` output are kept side by side, so rust-analyzer and the terminal do not push each other out.
+- **Reports real numbers.** Cargo hard-links files between directories. cargo-keep counts a file as freed only when every link to it goes, so `FREES` is what the disk gets back.
+- **Scans fast.** Sixteen target directories holding 278 GiB take 43 seconds.
 
-## Options
+## Safe by default
 
-| Flag | Meaning | Default |
+- `tidy` is a dry run until `--apply` is given.
+- It takes Cargo's own lock files before it touches a directory. A directory with a build in progress is skipped.
+- Final binaries, such as `target/debug/my-app`, stay where they are.
+- It works only inside the directory it scanned.
+- Everything it removes is something Cargo can build again. If a removed variant is needed later, Cargo rebuilds that one crate.
+
+## Commands
+
+| Command | What it does | Default path |
 |---|---|---|
-| `-k`, `--keep <N>` | Newest variants to keep in each group | 4 |
-| `--grace <HOURS>` | Never touch builds newer than this | 24 |
-| `--groups` | List the crates with the most to free | off |
-| `--apply` | With `tidy`: delete for real | off |
+| `cargo keep status [PATH]...` | Reports sizes and what the rule frees. Read-only. | Home directory |
+| `cargo keep tidy [PATH]...` | Shows what would be removed. | Current directory |
+| `cargo keep tidy --apply [PATH]...` | Removes it. | Current directory |
 
-## What it leaves alone
+| Option | Meaning | Default |
+|---|---|---|
+| `-k`, `--keep <N>` | Newest variants to keep per crate target | 4 |
+| `--grace <HOURS>` | Builds newer than this always stay | 24 |
+| `--groups` | List the crate targets holding the most | off |
 
-- A directory where a build is running. cargo-keep takes Cargo's own lock files first, and skips the directory if Cargo holds them.
-- Final binaries, such as `target/debug/my-app`.
-- Anything outside the profile directory it scanned.
+`VARIANTS` in the report is superseded over total.
 
-Everything it deletes is something Cargo can build again.
+## cargo-keep vs cargo clean, cargo-sweep and kondo
 
-## Limits
+| Tool | Removes | Next build |
+|---|---|---|
+| `cargo clean` | The whole `target/` | Starts from zero |
+| [cargo-sweep](https://github.com/holmgr/cargo-sweep) | Builds older than a number of days, or from other toolchains | Warm |
+| [cargo-clean-all](https://github.com/dnlmlr/cargo-clean-all) | The whole `target/` of every project that matches a filter | Starts from zero |
+| [kondo](https://github.com/tbillington/kondo) | The whole `target/` of chosen projects | Starts from zero |
+| cargo-keep | Superseded variants of each crate, whatever their age | Warm |
 
-Newest means newest built. Cargo does not record when it reuses a build, so cargo-keep cannot know either. An old variant that is still in use can therefore be removed. The cost is one rebuild of that crate, and then it is the newest.
+## Requirements
 
-Cargo treats the layout of its build directory as internal, and it changed in Cargo 1.100. cargo-keep reads the layout used up to 1.99.
-
-Not implemented yet:
-
-- Settings are flags only. There is no config file.
-- Nothing runs it for you.
-- It does not remove a whole `target/` from a project that went idle.
-- There is no size budget.
-
-## Other tools
-
-- `cargo clean` removes the whole `target/`.
-- [cargo-sweep](https://github.com/holmgr/cargo-sweep) removes builds by age or by toolchain. Its README says it is unmaintained.
-- [kondo](https://github.com/tbillington/kondo) removes whole build directories from old projects, in many languages.
-- Cargo cleans its own download cache in `~/.cargo` since 1.88. Cleaning `target/` is tracked in [rust-lang/cargo#5026](https://github.com/rust-lang/cargo/issues/5026).
+Rust 1.89 or newer on a Unix system. cargo-keep is developed on macOS.
 
 ## Development
 

@@ -33,7 +33,10 @@ pub struct Plan {
 pub fn plan(profile: &Profile, policy: &Policy, now: i64) -> Plan {
     let mut members_by_group: HashMap<&str, Vec<usize>> = HashMap::new();
     for (index, variant) in profile.variants.iter().enumerate() {
-        members_by_group.entry(&variant.group).or_default().push(index);
+        members_by_group
+            .entry(&variant.group)
+            .or_default()
+            .push(index);
     }
 
     let mut superseded = vec![false; profile.variants.len()];
@@ -52,7 +55,8 @@ pub fn plan(profile: &Profile, policy: &Policy, now: i64) -> Plan {
             if rank >= policy.keep && !in_grace {
                 superseded[index] = true;
                 summary.superseded += 1;
-                summary.superseded_bytes += variant.files.iter().map(|file| file.bytes).sum::<u64>();
+                summary.superseded_bytes +=
+                    variant.files.iter().map(|file| file.bytes).sum::<u64>();
             }
         }
         groups.push(summary);

@@ -1,10 +1,14 @@
 [package]
 name = "cargo-keep"
-version = "0.1.0"
-edition = "2021"
-description = "Reclaim disk from Cargo target directories: keep the newest build variants of each crate, drop the superseded ones."
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Clean Cargo target directories and free disk space without a full cargo clean: keeps the newest builds of each crate, removes the superseded ones."
 license = "MIT OR Apache-2.0"
-keywords = ["cargo", "target", "clean", "disk", "cache"]
-categories = ["development-tools::cargo-plugins"]
+repository = "https://github.com/security-union/cargo-keep"
+homepage = "https://github.com/security-union/cargo-keep"
+readme = "README.md"
+keywords = ["cargo-subcommand", "clean", "target", "disk-space", "cache"]
+categories = ["development-tools::cargo-plugins", "command-line-utilities", "filesystem"]
 
 [dependencies]

@@ -49,7 +49,10 @@ fn walk(directory: &Path, depth: usize, targets: &mut Vec<Target>) {
         return;
     }
     for child in child_directories(directory) {
-        let name = child.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let name = child
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         let hidden = name.starts_with('.');
         if SKIPPED_NAMES.contains(&name) || (hidden && !HIDDEN_NAMES_TO_ENTER.contains(&name)) {
             continue;

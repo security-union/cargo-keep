@@ -189,7 +189,10 @@ fn group_name(parts: &VariantParts) -> String {
         .as_deref()
         .or(parts.artifact_name.as_deref())
         .unwrap_or("unknown");
-    let kind = parts.fingerprint_kind.as_deref().unwrap_or("no-fingerprint");
+    let kind = parts
+        .fingerprint_kind
+        .as_deref()
+        .unwrap_or("no-fingerprint");
     // `cargo check` and `cargo build` both stay live when someone alternates
     // them, so a metadata-only variant must not push out a full one.
     let check_only = parts.saw_metadata && !parts.saw_object;
@@ -214,7 +217,11 @@ pub fn split_hash(file_name: &str) -> Option<(&str, &str, &str)> {
                 .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
         let ends_cleanly = is_hash && (end == bytes.len() || bytes[end] == b'.');
         if dash > 0 && ends_cleanly {
-            return Some((&file_name[..dash], &file_name[start..end], &file_name[end..]));
+            return Some((
+                &file_name[..dash],
+                &file_name[start..end],
+                &file_name[end..],
+            ));
         }
         search_end = dash;
     }
@@ -259,7 +266,10 @@ fn entries_of(directory: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
     };
-    entries.filter_map(Result::ok).map(|entry| entry.path()).collect()
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect()
 }
 
 fn file_name_of(path: &Path) -> String {
@@ -316,7 +326,10 @@ mod tests {
     fn strips_lib_prefix_only_from_libraries() {
         assert_eq!(crate_name_of_artifact("liblibc", ".rlib"), "libc");
         assert_eq!(crate_name_of_artifact("libc", ".d"), "libc");
-        assert_eq!(crate_name_of_artifact("libserde_derive", ".dylib"), "serde_derive");
+        assert_eq!(
+            crate_name_of_artifact("libserde_derive", ".dylib"),
+            "serde_derive"
+        );
         assert_eq!(crate_name_of_artifact("libfoo", ".dylib.dSYM"), "foo");
         assert_eq!(crate_name_of_artifact("library_tool", ""), "library_tool");
     }

@@ -62,7 +62,10 @@ fn main() -> ExitCode {
         arguments.remove(0);
     }
 
-    let command = arguments.first().cloned().unwrap_or_else(|| "status".to_string());
+    let command = arguments
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "status".to_string());
     let rest = arguments.get(1..).unwrap_or(&[]);
     match command.as_str() {
         "-h" | "--help" | "help" => {
@@ -99,14 +102,18 @@ fn parse_options(command: &str, arguments: &[String]) -> Result<Options, String>
         match argument.as_str() {
             "-k" | "--keep" => {
                 let value = remaining.next().ok_or("--keep needs a number")?;
-                keep = value.parse().map_err(|_| format!("--keep: `{value}` is not a number"))?;
+                keep = value
+                    .parse()
+                    .map_err(|_| format!("--keep: `{value}` is not a number"))?;
                 if keep == 0 {
                     return Err("--keep must be at least 1".to_string());
                 }
             }
             "--grace" => {
                 let value = remaining.next().ok_or("--grace needs a number of hours")?;
-                grace_hours = value.parse().map_err(|_| format!("--grace: `{value}` is not a number"))?;
+                grace_hours = value
+                    .parse()
+                    .map_err(|_| format!("--grace: `{value}` is not a number"))?;
                 if grace_hours < 0 {
                     return Err("--grace cannot be negative".to_string());
                 }
@@ -123,7 +130,8 @@ fn parse_options(command: &str, arguments: &[String]) -> Result<Options, String>
         // Reading the whole machine is harmless. Deleting should start from
         // where the user is standing.
         let default_path = if is_tidy {
-            env::current_dir().map_err(|error| format!("cannot read the current directory: {error}"))?
+            env::current_dir()
+                .map_err(|error| format!("cannot read the current directory: {error}"))?
         } else {
             PathBuf::from(env::var_os("HOME").ok_or("HOME is not set; pass a path to scan")?)
         };
@@ -220,10 +228,12 @@ fn run(options: &Options) -> ExitCode {
                 .unwrap_or(&profile.path)
                 .display()
                 .to_string();
-            report.groups.extend(plan.groups.into_iter().map(|mut summary| {
-                summary.group = format!("{profile_label}: {}", summary.group);
-                summary
-            }));
+            report
+                .groups
+                .extend(plan.groups.into_iter().map(|mut summary| {
+                    summary.group = format!("{profile_label}: {}", summary.group);
+                    summary
+                }));
         }
         reports.push(report);
     }
@@ -291,8 +301,11 @@ fn print_reports(reports: &[TargetReport], options: &Options) {
         return;
     }
     for report in reports {
-        let mut groups: Vec<&GroupSummary> =
-            report.groups.iter().filter(|summary| summary.superseded > 0).collect();
+        let mut groups: Vec<&GroupSummary> = report
+            .groups
+            .iter()
+            .filter(|summary| summary.superseded > 0)
+            .collect();
         if groups.is_empty() {
             continue;
         }
@@ -312,10 +325,10 @@ fn print_reports(reports: &[TargetReport], options: &Options) {
 }
 
 fn display_path(path: &Path) -> String {
-    if let Some(home) = env::var_os("HOME") {
-        if let Ok(rest) = path.strip_prefix(&home) {
-            return format!("~/{}", rest.display());
-        }
+    if let Some(home) = env::var_os("HOME")
+        && let Ok(rest) = path.strip_prefix(&home)
+    {
+        return format!("~/{}", rest.display());
     }
     path.display().to_string()
 }
