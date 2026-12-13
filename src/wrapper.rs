@@ -135,14 +135,63 @@ pub fn start_detached<S: AsRef<std::ffi::OsStr>>(arguments: &[S]) {
     let Ok(executable) = env::current_exe() else {
         return;
     };
-    let _ = Command::new(executable)
-        .args(arguments)
-        .env(DETACHED_VARIABLE, "1")
+    let mut command = detached_command(executable);
+    command.args(arguments).env(DETACHED_VARIABLE, "1");
+    let _ = command.spawn();
+}
+
+unsafe extern "C" {
+    fn close(descriptor: i32) -> i32;
+}
+
+/// A command whose process keeps nothing of ours but the environment.
+///
+/// Its standard streams are `/dev/null`, and every other file descriptor this
+/// process holds is closed in it before it starts. A rustc wrapper can hold
+/// descriptors that are not its own: Cargo's jobserver pipe, and on macOS,
+/// where Cargo cannot create a pipe and mark it close-on-exec in one step,
+/// the output pipe of another rustc call that Cargo started at the same
+/// moment. Cargo reads that pipe until every writer has closed it. A
+/// background tidy that kept it open while waiting for the build's lock
+/// would wait for Cargo while Cargo waited for it.
+fn detached_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let inherited = open_descriptors_above_standard_streams();
+    let mut command = Command::new(program);
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0)
-        .spawn();
+        .process_group(0);
+    // SAFETY: the closure runs in the child between fork and exec, where only
+    // async-signal-safe calls are allowed. It calls only close(2) and reads a
+    // list made before the fork. A descriptor in the list that is already
+    // gone makes close fail with EBADF, which is ignored.
+    unsafe {
+        command.pre_exec(move || {
+            for &descriptor in &inherited {
+                close(descriptor);
+            }
+            Ok(())
+        });
+    }
+    command
+}
+
+/// The descriptors this process has open, other than 0, 1 and 2. The wrapper
+/// runs on one thread, so the list is still right when the child is forked.
+fn open_descriptors_above_standard_streams() -> Vec<i32> {
+    let listing = if cfg!(target_os = "linux") {
+        "/proc/self/fd"
+    } else {
+        "/dev/fd"
+    };
+    std::fs::read_dir(listing)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+        .filter(|&descriptor| descriptor > 2)
+        .collect()
 }
 
 /// The value of rustc's `--out-dir`, which Cargo always passes.
@@ -268,6 +317,50 @@ mod tests {
         assert!(!claim_check(Path::new(
             "/nonexistent-cargo-keep/.cargo-keep-check"
         )));
+    }
+
+    unsafe extern "C" {
+        fn dup2(descriptor: i32, copy: i32) -> i32;
+    }
+
+    /// The descriptor numbers that a child started by `command` has open.
+    fn descriptors_seen_by(mut command: Command) -> Vec<i32> {
+        let output = command
+            .args(["-c", "ls /dev/fd"])
+            .stdout(Stdio::piped())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .filter_map(|name| name.parse().ok())
+            .collect()
+    }
+
+    #[test]
+    fn a_detached_process_inherits_no_descriptors_of_the_wrapper() {
+        use std::os::fd::AsRawFd;
+        let directory = scratch_directory("descriptors");
+        let file = std::fs::File::create(directory.join("held-open")).unwrap();
+        // A copy made by dup2(2) is not close-on-exec, like a pipe that Cargo
+        // had not yet marked when it started the wrapper. The number is high
+        // so that the child's own `ls` does not reuse it.
+        let inheritable = 250;
+        // SAFETY: dup2 copies a descriptor this test owns to a number that
+        // nothing else in the test binary uses.
+        assert_eq!(unsafe { dup2(file.as_raw_fd(), inheritable) }, inheritable);
+        let seen_by_a_plain_child = descriptors_seen_by(Command::new("/bin/sh"));
+        let seen_by_a_detached_child = descriptors_seen_by(detached_command("/bin/sh"));
+        // SAFETY: closes the copy made above, which nothing else uses.
+        unsafe { close(inheritable) };
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert!(
+            seen_by_a_plain_child.contains(&inheritable),
+            "the test is broken: a plain child did not inherit descriptor {inheritable}"
+        );
+        assert!(
+            !seen_by_a_detached_child.contains(&inheritable),
+            "the detached child kept descriptor {inheritable}: {seen_by_a_detached_child:?}"
+        );
     }
 
     #[test]
