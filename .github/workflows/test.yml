@@ -12,6 +12,7 @@ permissions:
 jobs:
   # Builds the tool, which runs its unit tests.
   unit:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -23,6 +24,7 @@ jobs:
   # Boots a NixOS virtual machine per Cargo build layout and runs every
   # scenario in tests/integration/scenarios inside it.
   integration:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -48,6 +50,7 @@ jobs:
   # The scenarios that need no virtual machine, run on macOS itself in a
   # throwaway home directory.
   integration-macos:
+    timeout-minutes: 30
     runs-on: macos-latest
     strategy:
       fail-fast: false
